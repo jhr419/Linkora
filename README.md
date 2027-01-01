@@ -1,8 +1,23 @@
-# Linkora 远程　0.9.3 Linux 命令行预览版
+# <img src="assets/logo.svg" width="40" alt=""> Linkora 远程
+
+[下载 v0.9.3 预览版](https://github.com/jhr419/Linkora/releases/tag/v0.9.3) · [Linux 快速上手](docs/Linux-CLI.md) · [版本记录](CHANGELOG.md)
+
 
 在 macOS、Windows 和 Linux 之间连接自己的电脑。一个程序同时包含主控和被控功能，默认关闭被控。首次配对需要在被控电脑上明确同意。开启长期信任后，后续连接无需再输入 Linkora 配对码。
 
 **Ubuntu / Debian x86_64 可用 SSH 全程安装与管理。** 可以接入本人的现有桌面，或在无显示器、无图形登录的机器上启动独立虚拟桌面。无公共寻址、云账号、流量中继或额外的协调服务器。软件不配置 SSH 服务、防火墙或 VPN。
+
+## 下载
+
+| 系统 | x64 | ARM64 |
+| --- | --- | --- |
+| macOS | [Intel](https://github.com/jhr419/Linkora/releases/download/v0.9.3/Linkora-0.9.3-macOS-x64.zip) | [Apple 芯片](https://github.com/jhr419/Linkora/releases/download/v0.9.3/Linkora-0.9.3-macOS-arm64.zip) |
+| Windows | [x64](https://github.com/jhr419/Linkora/releases/download/v0.9.3/Linkora-0.9.3-Windows-x64.zip) | [ARM64](https://github.com/jhr419/Linkora/releases/download/v0.9.3/Linkora-0.9.3-Windows-arm64.zip) |
+| Linux | [x86_64](https://github.com/jhr419/Linkora/releases/download/v0.9.3/Linkora-0.9.3-Linux-x64.tar.gz) | [aarch64](https://github.com/jhr419/Linkora/releases/download/v0.9.3/Linkora-0.9.3-Linux-arm64.tar.gz) |
+
+Ubuntu / Debian x86_64 被控机推荐使用 [deb 安装包](https://github.com/jhr419/Linkora/releases/download/v0.9.3/linkora-host_0.9.3_amd64.deb)。下载后请核对 [SHA-256 清单](https://github.com/jhr419/Linkora/releases/download/v0.9.3/SHA256SUMS.txt)。Mac 包未经 Apple 公证，Windows 包未签名且尚未在原生 Windows 实机验收。
+
+## 文档
 
 - [Linux 命令行安装、两种桌面和开机在线](docs/Linux-CLI.md)
 - [安装、配对与排查](docs/部署与故障排查.md)
@@ -37,7 +52,7 @@ SSH 模式只走已有的 SSH 隧道。VPN 默认经选定地址上的 TCP 连�
 
 ## 发行范围
 
-本次 0.9.3 补充包包含 Linux x64 与 Mac arm64。下列其他平台的归档和验证范围沿用 0.9.0。
+0.9.3 的六个桌面归档均已检查运行代码与原生组件架构。各平台实测范围见[版本记录](CHANGELOG.md)。
 
 - macOS 13 及以上，建议在未同步的本机目录解压。Apple 芯片选择 arm64，Intel 选择 x64。归档内的应用使用本地临时签名，未获 Apple Developer ID 签名和公证。
 - Windows 提供 x64 和 ARM64 便携版，建议使用当前支持的 Windows 10/11 桌面环境。无发行商签名，未做 Windows 实机运行测试。兼容层中的模块和诊断构建通过部分测试，正式包在 Wine 中未正常显示窗口。
