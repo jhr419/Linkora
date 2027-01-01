@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=终端   Ctrl + Alt + T
+Exec=/usr/bin/xterm -fa Monospace -fs 12 -bg rgb:12/1f/36 -fg rgb:dc/e8/ff -cr rgb:59/b7/ff -sb -rightbar -sl 3000
+Icon=@HOST@/terminal.svg
+Terminal=false
+NoDisplay=true

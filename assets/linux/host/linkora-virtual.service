@@ -1,0 +1,14 @@
+[Unit]
+Description=Linkora independent virtual desktop (Xvfb)
+Documentation=file:///opt/linkora/docs/Linux-CLI.md
+
+[Service]
+Type=exec
+ExecStart=/opt/linkora/linkora-host _virtual
+UMask=0077
+KillMode=control-group
+TimeoutStopSec=15
+Restart=no
+
+[Install]
+WantedBy=default.target

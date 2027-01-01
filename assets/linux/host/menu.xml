@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="Linkora">
+    <separator label="Linkora   ·   独立虚拟桌面"/>
+    <item label="打开终端   Ctrl + Alt + T"><action name="Execute"><command>/usr/bin/xterm -fa Monospace -fs 12 -bg rgb:12/1f/36 -fg rgb:dc/e8/ff -cr rgb:59/b7/ff -sb -rightbar -sl 3000</command></action></item>
+    <item label="文件管理器"><action name="Execute"><command>/usr/bin/pcmanfm --new-win</command></action></item>
+    <item label="应用程序"><action name="Execute"><command>/usr/bin/pcmanfm applications:///</command></action></item>
+    <separator/>
+    <menu id="client-list-combined-menu" label="窗口列表"/>
+    <item label="显示桌面"><action name="ToggleShowDesktop"/></item>
+  </menu>
+</openbox_menu>

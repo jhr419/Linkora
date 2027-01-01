@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'"
+    />
+    <title>Linkora 正在共享此桌面</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #080f1e;
+        color: #e3ebfa;
+        display: grid;
+        place-items: center;
+        height: 100vh;
+        font:
+          clamp(14px, 1.5vw, 22px)/1.7 'Microsoft YaHei UI',
+          sans-serif;
+        text-align: center;
+      }
+      h1 {
+        font-size: 1.6em;
+        margin: 0.5em 0 0.75em;
+      }
+      p {
+        margin: 0;
+        color: #99a8c5;
+      }
+      kbd {
+        display: inline-block;
+        background: #233450;
+        border: 1px solid #445571;
+        color: #fff;
+        border-radius: 0.4em;
+        padding: 0.2em 0.7em;
+        margin: 0.3em;
+      }
+      img {
+        width: 3.4em;
+        margin-bottom: 0.35em;
+      }
+      .off {
+        margin-top: 1.6em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="./logo.svg" alt="Linkora" />
+      <h1>Linkora 正在共享此桌面</h1>
+      <p>隐私遮罩已开启。本机键鼠仍然可用。</p>
+      <p class="off"><kbd>Ctrl + Alt + Shift + P</kbd>关闭遮罩</p>
+      <p><kbd>Ctrl + Alt + Shift + Esc</kbd>断开远程连接</p>
+    </main>
+  </body>
+</html>

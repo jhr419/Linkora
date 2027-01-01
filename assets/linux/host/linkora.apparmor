@@ -1,0 +1,9 @@
+# Ubuntu 24.04+ grants the Chromium sandbox access to user namespaces
+# for this root-owned packaged executable only.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile linkora /opt/linkora/Linkora flags=(unconfined) {
+  userns,
+  include if exists <local/linkora>
+}

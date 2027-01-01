@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=应用程序
+Exec=/usr/bin/pcmanfm applications:///
+Icon=@HOST@/apps.svg
+Terminal=false
+NoDisplay=true

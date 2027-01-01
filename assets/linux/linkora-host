@@ -1,0 +1,412 @@
+#!/usr/bin/python3 -I
+"""Command-line management for the current user's Linkora instance on Linux."""
+import argparse
+import getpass
+import json
+import os
+import re
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'host'))
+sys.dont_write_bytecode = True
+import runtime as rt  # noqa: E402
+
+VERSION = '0.9.3'
+MODE = {'desktop': '当前桌面', 'virtual': '独立虚拟桌面'}
+NAMES = {'control': '键鼠', 'files': '文件', 'clipboard': '文本剪贴板', 'audio': '系统音频'}
+OPTIONS = {'standby': 'standby', 'webrtc': 'allowRtc', 'startup': 'autoStart'}
+
+
+def safe(s):
+    # Device names and system errors must not be able to inject terminal controls.
+    return re.sub('[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]', '', str(s))
+
+
+def fmt(ts):
+    return datetime.fromtimestamp(ts / 1000).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def permissions(grants, only_files=False):
+    if only_files:
+        return '仅文件'
+    return '、'.join(['画面'] + [v for k, v in NAMES.items() if grants.get(k)])
+
+
+def describe(s):
+    if not s.get('running'):
+        return 'Linkora 没有运行。请执行 linkora-host start desktop 或 linkora-host start virtual'
+    state = '正在共享' if s['connected'] else '等待连接' if s['listening'] else (
+        '正在恢复监听' if s['enabled'] else '已停止被控')
+    lines = [f"{MODE[s['mode']]}  ·  {safe(s['display'])}  ·  {state}  ·  Linkora {safe(s['version'])}",
+             '设备 ID  ' + s['id'], f"地址     {s['bind']}   TCP {s['port']}"]
+    if s.get('error'):
+        lines.append('提示     ' + safe(s['error']))
+    if s['locked']:
+        lines.append('管理界面已锁定。用 unlock 输入本机管理安全码')
+        return '\n'.join(lines)
+    lines.append(f"已信任   {s['trustedCount']} 台设备")
+    if not s['protected']:
+        lines.append('密钥保护 当前用户专用文件，请保护本机账号和配置目录')
+    if s.get('hasPasscode'):
+        lines.append('管理界面 已解锁，可用 lock 重新锁定')
+    if s['mode'] == 'virtual':
+        lines.append('桌面环境 ' + ('Ubuntu · GNOME Shell' if s.get('desktopSession') == 'ubuntu' else 'Openbox'))
+        if 'startup' in s:
+            lines.append('用户服务 ' + s['startup'] + '   Linger=' + s['linger'])
+        lines.append('独立音频 ' + ('已就绪' if s['audioAvailable'] else '未启用，不采集实体桌面的声音'))
+    if s.get('session'):
+        active = s['session']
+        rights = permissions(active['grants'], active['onlyFiles'])
+        lines.append(f"当前连接 {safe(active['name'])}  {active['id']}  {rights}")
+    if s.get('pending'):
+        lines.append(pending_text(s['pending']))
+    elif s.get('invitationExpires'):
+        lines.append('邀请有效至 ' + fmt(s['invitationExpires']))
+    if s['access']['display'] == 'prompt':
+        lines.append('Wayland 桌面需要在机器上确认系统屏幕选择和输入许可')
+    if s['bind'] != '127.0.0.1':
+        lines.append('当前使用指定网卡直连。请限制到可信网络')
+    if s.get('webrtc'):
+        lines.append('已允许直连时尝试 WebRTC，媒体可能使用其他网卡')
+    return '\n'.join(lines)
+
+
+def pending_text(p):
+    kind = '仅传文件' if p['onlyFiles'] else '仅观看' if p['viewOnly'] else '远程桌面'
+    return (f"待批准   {safe(p['name'])}  ·  {safe(p['os'])}  ·  {kind}\n"
+            f"主控 ID  {p['id']}  ·  {fmt(p['expires'])} 前确认")
+
+
+def announce(result):
+    print('在主控端填 SSH 别名或 user@host，把下方整行粘贴到「对方设备 ID」。'
+          if '&ip=' not in result['invite'] else '把下方整行粘贴到主控端「对方设备 ID」。')
+    print('这是一次性邀请，请勿公开。有效至 ' + fmt(result['expires']))
+    print(result['invite'], flush=True)
+
+
+def grants(args):
+    return {key: getattr(args, key) for key in NAMES}
+
+
+def decision(args, p):
+    g = grants(args)
+    if p['onlyFiles']:
+        if not g['files'] or any(g[k] for k in ('control', 'clipboard', 'audio')):
+            raise rt.Problem('主控请求仅传文件。若同意，请仅授予 --files，勿指定其他权限')
+    if p['viewOnly'] and g['control']:
+        raise rt.Problem('主控请求仅观看，请去掉 --control')
+    return dict(grants=g, remember=args.remember, expires=p['expires'])
+
+
+def interactive_pair(mode, args):
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise rt.Problem('交互式配对需要终端。通过 ssh -t 登录，或使用 invite、pending 和 approve 分步操作')
+    if args.audio and not rt.request(mode,'status')['audioAvailable']:
+        raise rt.Problem('此虚拟桌面没有独立音频服务。去掉 --audio 后可传画面和键鼠')
+    invite = rt.request(mode, 'invite')
+    announce(invite)
+    print('等待主控端发起连接。Ctrl+C 可取消。', flush=True)
+    p = None
+    handled = False
+    try:
+        while True:
+            result = rt.request(mode, 'status')
+            p = result.get('pending')
+            if p:
+                break
+            if result.get('invitationExpires') != invite['expires']:
+                raise rt.Problem('邀请已失效或已由另一端处理，请查看 status')
+            time.sleep(0.7)
+        print(pending_text(p))
+        opts = decision(args, p)
+        print('授权范围  ' + permissions(opts['grants'], p['onlyFiles']))
+        print('本次将保存长期授权，以后无需重新确认。' if args.remember else '仅允许本次连接。')
+        print('请核对主控端显示的本机设备 ID。若不认识对方，按回车拒绝。')
+        typed = input('输入主控端的完整 20 位 ID 以批准 > ').strip()
+        if not typed:
+            raise rt.Problem('已取消本次请求')
+        if re.sub(r'[\s:-]', '', typed).upper() != p['id']:
+            raise rt.Problem('ID 不匹配，已拒绝本次连接')
+        status = rt.request(mode, 'approve', id=typed, **opts)
+        handled = True
+        print('配对完成。' + ('已保存此主控设备的授权。' if args.remember else '仅本次有效。'))
+        print(describe(status))
+    finally:
+        if not handled:
+            try:
+                if p is None:
+                    rt.request(mode, 'cancel-invite', expires=invite['expires'])
+                else:
+                    rt.request(mode, 'deny', expires=p['expires'])
+            except (rt.Problem, OSError):
+                pass
+
+
+def doctor(args):
+    missing = rt.missing(rt.VIRTUAL_DEPS)
+    user_bus = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}') / 'bus'
+    user_manager = rt.user_manager()
+    here = rt.states()
+    aa = Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
+    try:
+        restricted = aa.read_text().strip() == '1'
+    except OSError:
+        restricted = False
+    remote = 'desktop' in here
+    if remote:
+        display = here['desktop']['display']
+        error = ''
+    else:
+        try:
+            found = rt.desktop_env(args.display, args.xauthority)
+            display = found.get('WAYLAND_DISPLAY') or found.get('DISPLAY')
+            error = ''
+        except rt.Problem as exc:
+            error, display = str(exc), ''
+    result = dict(version=VERSION, executable=os.access(rt.EXE, os.X_OK),
+                  systemd=user_manager, userBus=user_bus.is_socket(), linger=rt.linger(),
+                  installed=rt.installed(), startup=rt.unit_state(), desktop=display,
+                  desktopIssue=error, virtualMissing=missing, ubuntuMissing=rt.ubuntu_missing(), running=list(here),
+                  restrictedUserns=restricted, sandboxProfile=Path('/etc/apparmor.d/linkora').is_file())
+    if args.json:
+        return output(result)
+    print('Linkora Linux 被控端  ' + VERSION)
+    print('程序     ' + ('已安装 deb 包' if result['installed'] else '便携目录') +
+          ('，可执行' if result['executable'] else '，未找到 Linkora 可执行文件'))
+    print('当前桌面 ' + safe(display or error))
+    print('虚拟桌面 ' + ('缺少 ' + ', '.join(missing) if missing else '组件齐全'))
+    print('Ubuntu   ' + ('未安装完整 Ubuntu 桌面，可用 Openbox' if result['ubuntuMissing']
+                        else '已找到系统 GNOME Shell，可用 start virtual --session ubuntu'))
+    print('用户服务 ' + ('可用' if user_manager else '暂不可用，未提供登录自启动') +
+          '   会话总线 ' + ('可用' if result['userBus'] else '未就绪'))
+    print('虚拟桌面自启动 ' + safe(result['startup']) + '   Linger=' + result['linger'])
+    if not result['userBus']:
+        print('刚安装 dbus-user-session 时，完全退出该用户再登录以激活图形会话总线。')
+    if result['linger'] != 'yes':
+        print('最后一个登录会话结束后，用户服务可能停止。需要退出 SSH 后保持在线时请查阅手册。')
+    if restricted:
+        print('系统启用 AppArmor 用户命名空间限制。' + (
+            '已安装 Linkora 专属配置文件。' if result['installed'] and result['sandboxProfile']
+            else '请安装 deb 包并确认本机应用策略允许 Linkora 使用沙箱。'))
+    for state in here.values():
+        print('\n' + describe(state))
+
+
+def output(obj):
+    print(json.dumps(obj, ensure_ascii=False, separators=(',', ':')))
+
+
+def lifecycle(state):
+    if state.get('mode') == 'virtual':
+        state['startup'] = rt.unit_state()
+        state['autoStart'] = state['startup'] in ('enabled', 'enabled-runtime')
+        state['linger'] = rt.linger()
+    return state
+
+
+def parser():
+    p = argparse.ArgumentParser(prog='linkora-host',
+        description='在 Linux 上管理你自己的 Linkora 被控端。请用普通用户运行。',
+        epilog='首次连接可用 linkora-host pair --control --remember。两种桌面都在运行时加 --desktop 或 --virtual。')
+    p.add_argument('-V', '--version', action='version', version='Linkora Host ' + VERSION)
+    sub = p.add_subparsers(title='可用命令', dest='action', required=True)
+
+    def cmd(name, help_text, mode=True, js=True):
+        c = sub.add_parser(name, help=help_text, description=help_text)
+        if mode:
+            m = c.add_mutually_exclusive_group()
+            m.add_argument('--desktop', action='store_const', const='desktop', dest='mode', help='管理当前桌面')
+            m.add_argument('--virtual', action='store_const', const='virtual', dest='mode', help='管理独立虚拟桌面')
+        if js:
+            c.add_argument('--json', action='store_true', help='输出 JSON')
+        return c
+
+    def screen(c):
+        c.add_argument('--display', metavar=':0', help='指定同一用户已登录的本机 X11 显示号')
+        c.add_argument('--xauthority', metavar='PATH', help='与 --display 一起指定本人 X11 授权文件')
+
+    def rights(c):
+        for key, name in NAMES.items():
+            c.add_argument('--' + key, action='store_true', help='允许' + name)
+        c.add_argument('--remember', action='store_true', help='仅对这台主控保存无人值守授权')
+
+    screen(cmd('doctor', '检查依赖、已有桌面、用户服务和登录状态', mode=False))
+    c = cmd('start', '启动并开启被控。新配置只监听回环地址', mode=False)
+    c.add_argument('mode', choices=rt.MODES, help='desktop 使用当前桌面，virtual 新建独立桌面')
+    screen(c)
+    c.add_argument('--size', metavar='1600x900', help='虚拟桌面的宽高')
+    c.add_argument('--session', choices=rt.SESSIONS, help='虚拟桌面环境，可选 Ubuntu GNOME 或轻量 Openbox')
+    c.add_argument('--port', type=int, help='本机服务端口，当前桌面默认 47826，虚拟桌面默认 47827')
+    c.add_argument('--bind', metavar='IP', help='使用指定网卡地址，SSH 请用 127.0.0.1')
+    cmd('status', '列出运行状态，永远不输出配对码')
+    rights(cmd('pair', '交互式配对。默认只看一次，输入主控的全部设备 ID 后批准', js=False))
+    cmd('invite', '生成并显示一次性邀请，有效期 10 分钟')
+    cmd('cancel-invite', '使未使用的邀请失效')
+    cmd('pending', '查看待批准的主控 ID 和请求类型')
+    c = cmd('approve', '仅批准和指定设备 ID 一致的待处理请求。默认只看一次')
+    c.add_argument('id', help='主控端本机 ID，20 位，含空格时请加引号')
+    rights(c)
+    cmd('deny', '拒绝本次待处理请求')
+    cmd('devices', '列出已长期授权的主控设备和权限')
+    cmd('revoke', '撤销指定设备的授权，断开其会话').add_argument('id', help='已授权设备的完整 ID')
+    cmd('addresses', '查看可以绑定的本机 IP 地址')
+    cmd('disconnect', '断开当前被控会话，保留监听和已保存授权')
+    cmd('stop', '关闭被控并断开会话，保留程序和虚拟桌面')
+    cmd('shutdown', '退出命令行启动的程序。会关闭虚拟桌面的全部窗口，请先保存工作').add_argument(
+        '--confirm', action='store_true', required=True, help='确认退出并关闭此虚拟桌面')
+    cmd('lock', '在已设置管理安全码时锁定本机管理')
+    cmd('unlock', '使用交互式终端输入本机管理安全码', js=False)
+    cmd('passcode', '通过交互式终端设置本机管理安全码。不会更改 SSH 密码', js=False).add_argument(
+        '--remove', action='store_true', help='在已解锁时移除本机管理安全码')
+    for key, txt in [('startup', '管理登录启动。虚拟桌面使用 systemd 用户服务'),
+                     ('standby', '等待连接时请求保持唤醒'), ('webrtc', '允许在直连时使用 WebRTC，媒体可能经其他网卡')]:
+        cmd(key, txt).add_argument('value', choices=('on', 'off'))
+    return p
+
+
+def main():
+    if sys.platform != 'linux':
+        raise rt.Problem('linkora-host 只支持 Linux')
+    if os.getuid() == 0 and (len(sys.argv) < 2 or sys.argv[1] not in ('-h', '--help', '-V', '--version')):
+        raise rt.Problem('请用自己的普通 Linux 账号运行 linkora-host，不要加 sudo')
+    if sys.argv[1:] == ['_virtual']:
+        return rt.virtual_entry()
+    if sys.argv[1:] == ['_bus']:
+        return rt.virtual_bus()
+    if sys.argv[1:] == ['_session']:
+        return rt.desktop_entry()
+    args = parser().parse_args()
+    action = args.action
+    if action == 'doctor':
+        return doctor(args)
+    if action == 'status':
+        items = rt.states() if not args.mode else {}
+        if args.mode:
+            try:
+                items[args.mode] = rt.request(args.mode, 'status')
+            except rt.Offline:
+                pass
+        for state in items.values():
+            lifecycle(state)
+        if args.json:
+            return output(dict(running=bool(items), instances=items))
+        print('\n\n'.join(describe(i) for i in items.values()) if items else describe({}))
+        return
+    if action == 'start':
+        data = lifecycle(rt.start(args.mode, args.display, args.xauthority, args.size, args.port, args.bind,
+                                  args.session))
+        if args.json:
+            return output(data)
+        print(describe(data))
+        if args.mode == 'virtual' and data['linger'] != 'yes':
+            print('注意，最后一次 SSH 退出后用户服务可能停止。需要长期在线时请看手册中的 Linger 设置。')
+        if not data.get('trustedCount'):
+            print(f'首次连接可执行 linkora-host pair --{args.mode} --control --remember')
+        return
+    mode = rt.choose(args.mode)
+    if action == 'pair':
+        return interactive_pair(mode, args)
+    if action in ('unlock','passcode'):
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise rt.Problem('请在交互终端中输入本机安全码。远程运行请使用 ssh -t')
+        import warnings
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        state = rt.request(mode, 'status')
+        try:
+            if action == 'unlock':
+                if state['locked']:
+                    state = rt.request(mode, 'unlock', **{'pass': getpass.getpass('本机管理安全码 > ')})
+                print(describe(state))
+            elif state['locked']:
+                raise rt.Problem('请先用 unlock 解锁本机管理')
+            elif args.remove:
+                if not state.get('hasPasscode'):
+                    raise rt.Problem('未设置本机管理安全码')
+                if input('要移除本机管理安全码，请输入 REMOVE > ') != 'REMOVE':
+                    raise rt.Problem('已取消，安全码未更改')
+                rt.request(mode, 'passcode', remove=True)
+                print('已移除本机管理安全码')
+            else:
+                first = getpass.getpass('新的本机管理安全码（6 至 128 位）> ')
+                if not first or first != getpass.getpass('再次输入 > '):
+                    raise rt.Problem('两次输入不一致或为空，未更改安全码')
+                rt.request(mode, 'passcode', **{'pass': first})
+                print('已设置本机管理安全码。当前仍处于解锁状态，可用 linkora-host lock 立即锁定。')
+        except getpass.GetPassWarning as exc:
+            raise rt.Problem('无法关闭输入回显，已取消') from exc
+        return
+    if action == 'startup' and mode == 'virtual':
+        if args.value == 'on':
+            current = rt.request(mode, 'status')
+            if current['locked'] or not current['enabled']:
+                raise rt.Problem('请先解锁并执行 linkora-host start virtual')
+        rt.vstartup(args.value == 'on')
+        data = {'unit': rt.VIRTUAL_UNIT, 'startup': rt.unit_state(), 'linger': rt.linger()}
+        if args.json:
+            return output(data)
+        print(data['unit'], data['startup'], '  Linger=' + data['linger'])
+        if args.value == 'on':
+            print('仅在用户管理器启动时生效。请确保已执行 start virtual 并保留被控开启状态。')
+        return
+    if action in OPTIONS:
+        data = rt.request(mode, 'option', key=OPTIONS[action], value=args.value == 'on')
+    elif action == 'approve':
+        pending = rt.request(mode, 'status').get('pending')
+        if not pending:
+            raise rt.Problem('当前没有待批准请求')
+        data = rt.request(mode, 'approve', id=args.id, **decision(args, pending))
+    elif action == 'revoke':
+        data = rt.request(mode, 'revoke', id=args.id)
+    elif action == 'shutdown':
+        data = rt.request(mode, action, confirm=args.confirm)
+        for i in range(120):
+            time.sleep(0.1)
+            try:
+                rt.request(mode, 'status')
+            except (rt.Offline, ConnectionResetError, BrokenPipeError):
+                break
+        else:
+            raise rt.Problem('退出尚未完成，请检查 status 和未保存的窗口')
+        if args.json:
+            return output(dict(running=False, mode=mode))
+        print(MODE[mode] + '上的 Linkora 已退出')
+        return
+    elif action == 'pending':
+        data = rt.request(mode, 'status').get('pending')
+    else:
+        data = rt.request(mode, action)
+    if args.json:
+        return output(data)
+    if action == 'invite':
+        announce(data)
+    elif action == 'pending':
+        print(pending_text(data) if data else '当前没有待批准请求')
+    elif action == 'addresses':
+        for item in data:
+            print(safe(item['name']), item['address'])
+    elif action == 'devices':
+        for item in data:
+            print(item['id'], safe(item['name']), permissions(item['grants'], item['onlyFiles']),
+                  fmt(item['lastSeen']))
+        if not data:
+            print('没有已授权的设备')
+    else:
+        if action in OPTIONS:
+            print(f'{action}  {args.value}')
+        if action == 'revoke':
+            print('已撤销指定设备的授权。')
+        print(describe(data))
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (EOFError, KeyboardInterrupt):
+        print('\n已取消。', file=sys.stderr)
+        sys.exit(130)
+    except (rt.Problem, OSError) as exc:
+        print('Linkora · ' + safe(exc), file=sys.stderr)
+        sys.exit(1)

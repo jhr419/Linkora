@@ -1,0 +1,52 @@
+{
+  "name": "linkora-desktop",
+  "productName": "Linkora",
+  "description": "Linkora 远程 · 在已有 SSH 或 VPN 上连接自己的电脑",
+  "version": "0.9.3",
+  "private": true,
+  "main": "dist/main.cjs",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "start": "node scripts/build.mjs && electron .",
+    "test": "tsx --test tests/*.test.ts",
+    "e2e": "node scripts/build.mjs && node tests/e2e.mjs",
+    "package": "node scripts/package.mjs",
+    "check": "npm run typecheck && npm test && npm run e2e",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"tests/*.{ts,mjs}\" \"scripts/*.mjs\" \"assets/*.{html,js}\" package.json tsconfig.json"
+  },
+  "dependencies": {
+    "@lydell/node-pty": "1.2.0-beta.19",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "koffi": "3.6.0",
+    "lucide-react": "1.98.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "selfsigned": "5.5.0"
+  },
+  "overrides": {
+    "@electron/asar": {
+      "glob": "15.0.21"
+    }
+  },
+  "devDependencies": {
+    "@electron/get": "5.1.1",
+    "@electron/packager": "20.3.1",
+    "@napi-rs/canvas": "1.2.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.8.3",
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1",
+    "png-to-ico": "3.0.2",
+    "prettier": "3.10.3",
+    "tsx": "4.23.18",
+    "typescript": "7.1.2",
+    "yazl": "3.3.1"
+  }
+}

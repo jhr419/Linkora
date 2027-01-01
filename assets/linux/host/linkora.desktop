@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Linkora
+Name[zh_CN]=Linkora 远程
+Type=Application
+Categories=Network;RemoteAccess;
+Comment=Remote desktop over an existing SSH or VPN connection
+Comment[zh_CN]=通过 SSH 或 VPN 连接自己的电脑
+Exec=/opt/linkora/Linkora
+Icon=/opt/linkora/linkora.png
+Terminal=false
+StartupWMClass=Linkora

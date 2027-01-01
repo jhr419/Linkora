@@ -1,0 +1,10 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><defs>
+  <linearGradient id="sky" x1="0.18" y1="0.1" x2=".9" y2="1"><stop stop-color="#2973ff"/><stop offset="1" stop-color="#2942d4"/></linearGradient>
+  <linearGradient id="ice" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#95f7ed"/><stop offset="1" stop-color="#71cfeb"/></linearGradient>
+</defs>
+<rect x="18" y="18" width="476" height="476" rx="121" fill="url(#sky)"/>
+<path d="M224 124H142Q110 124 110 157V311Q110 344 142 344H221L262 301H158V168H224Q246 168 246 146T224 124Z" fill="white"/>
+<path d="M291 168L334 123H371Q405 123 405 157V309Q405 344 371 344H288Q267 344 267 322T288 300H358V168Z" fill="url(#ice)"/>
+<path d="M196 265L291 171M196 265V217M196 265H244M316 151V199M316 151H268" fill="none" stroke="#fff" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M205 391H307" stroke="white" stroke-width="34" stroke-linecap="round"/>
+</svg>
